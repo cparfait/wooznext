@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { getAdminSession } from '@/lib/api-auth';
+import { getAdminSession, canManageService } from '@/lib/api-auth';
 
 const dayHoursSchema = z.object({
   dayOfWeek: z.number().int().min(0).max(6),
@@ -27,6 +27,9 @@ export async function GET(
     if (!session) return NextResponse.json({ error: 'Non autorise' }, { status: 401 });
 
     const { id: serviceId } = await params;
+    if (!canManageService(session, serviceId)) {
+      return NextResponse.json({ error: 'Non autorise' }, { status: 403 });
+    }
 
     const service = await prisma.service.findUnique({ where: { id: serviceId } });
     if (!service) {
@@ -79,6 +82,9 @@ export async function PUT(
     if (!session) return NextResponse.json({ error: 'Non autorise' }, { status: 401 });
 
     const { id: serviceId } = await params;
+    if (!canManageService(session, serviceId)) {
+      return NextResponse.json({ error: 'Non autorise' }, { status: 403 });
+    }
 
     const service = await prisma.service.findUnique({ where: { id: serviceId } });
     if (!service) {
@@ -89,7 +95,7 @@ export async function PUT(
     const parsed = updateHoursSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0].message },
+        { error: parsed.error.issues[0].message },
         { status: 400 }
       );
     }

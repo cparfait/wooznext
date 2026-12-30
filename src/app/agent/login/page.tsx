@@ -164,7 +164,11 @@ function LoginForm() {
     });
 
     if (result?.error) {
-      setError('Email ou mot de passe incorrect');
+      setError(
+        result.error === 'TOO_MANY_ATTEMPTS'
+          ? 'Trop de tentatives. Reessayez dans 15 minutes.'
+          : 'Email ou mot de passe incorrect'
+      );
       setLoading(false);
       return;
     }

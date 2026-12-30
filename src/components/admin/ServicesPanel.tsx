@@ -1349,7 +1349,7 @@ export default function ServicesPanel({ serviceScope }: { serviceScope?: string 
                   >
                     {s.isActive ? 'Desactiver' : 'Activer'}
                   </button>
-                  {deleteConfirm === s.id ? (
+                  {serviceScope ? null : deleteConfirm === s.id ? (
                     <div className="flex items-center gap-1">
                       <button
                         onClick={() => handleDelete(s.id)}

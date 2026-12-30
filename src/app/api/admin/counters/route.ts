@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { getAdminSession } from '@/lib/api-auth';
+import { getAdminSession, isFullAdmin, canManageService } from '@/lib/api-auth';
 
 const createCounterSchema = z.object({
   label: z.string().min(1, 'Label requis'),
@@ -14,9 +14,12 @@ export async function GET(req: NextRequest) {
     if (!session) return NextResponse.json({ error: 'Non autorise' }, { status: 401 });
 
     const { searchParams } = new URL(req.url);
-    const serviceId = searchParams.get('serviceId');
+    // AGENT: always limited to their own service, whatever the query says
+    const serviceId = isFullAdmin(session)
+      ? searchParams.get('serviceId')
+      : session.user.serviceId ?? '';
 
-    const where = serviceId ? { serviceId } : {};
+    const where = serviceId !== null ? { serviceId } : {};
 
     const counters = await prisma.counter.findMany({
       where,
@@ -42,7 +45,10 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const parsed = createCounterSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json({ error: parsed.error.errors[0].message }, { status: 400 });
+      return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    }
+    if (!canManageService(session, parsed.data.serviceId)) {
+      return NextResponse.json({ error: 'Non autorise' }, { status: 403 });
     }
 
     // Verify service exists

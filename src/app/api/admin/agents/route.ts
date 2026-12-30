@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
-import { getAdminSession } from '@/lib/api-auth';
+import { getAdminSession, isFullAdmin } from '@/lib/api-auth';
 import { auditLog } from '@/lib/audit';
 import { passwordSchema } from '@/lib/password-validation';
 
@@ -27,9 +27,7 @@ export async function GET() {
 
     // AGENT role can only see agents from their own service
     const serviceFilter =
-      session.user.role === 'AGENT' && session.user.serviceId
-        ? { serviceId: session.user.serviceId }
-        : {};
+      isFullAdmin(session) ? {} : { serviceId: session.user.serviceId ?? '' };
 
     const agents = await prisma.agent.findMany({
       where: { ...serviceFilter, isAnonymized: false },
@@ -59,11 +57,14 @@ export async function POST(req: NextRequest) {
   try {
     const session = await getAdminSession();
     if (!session) return NextResponse.json({ error: 'Non autorisé' }, { status: 401 });
+    if (!isFullAdmin(session)) {
+      return NextResponse.json({ error: 'Acces reserve aux administrateurs' }, { status: 403 });
+    }
 
     const body = await req.json();
     const parsed = createAgentSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json({ error: parsed.error.errors[0].message }, { status: 400 });
+      return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
     }
 
     const { password, firstName, lastName, ...data } = parsed.data;

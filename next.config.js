@@ -3,6 +3,11 @@
 const nextConfig = {
   output: 'standalone',
   poweredByHeader: false,
+  webpack: (config) => {
+    // exceljs -> unzipper: module facultatif (lecture d'archives sur S3), jamais utilise ici
+    config.resolve.alias['@aws-sdk/client-s3'] = false;
+    return config;
+  },
   outputFileTracingRoot: require('path').join(__dirname),
   allowedDevOrigins: [`http://localhost:${process.env.PORT || 3002}`, `http://127.0.0.1:${process.env.PORT || 3002}`],
   async headers() {

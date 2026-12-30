@@ -152,6 +152,14 @@ app.prepare().then(() => {
           console.warn(`[Socket.IO] Unauthenticated join:admin from ${socket.id}`);
           return;
         }
+        const agent = await prisma.agent.findUnique({
+          where: { id: token.id as string },
+          select: { isActive: true },
+        });
+        if (!agent?.isActive) {
+          console.warn(`[Socket.IO] join:admin refused, inactive account: ${token.id}`);
+          return;
+        }
         socket.join(ADMIN_ROOM);
       } catch (err) {
         console.error(`[Socket.IO] Error validating join:admin from ${socket.id}:`, err);
