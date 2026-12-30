@@ -4,7 +4,7 @@ import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { getAdminSession } from '@/lib/api-auth';
+import { getAdminSession, isFullAdmin } from '@/lib/api-auth';
 import { auditLog } from '@/lib/audit';
 import { passwordSchema } from '@/lib/password-validation';
 
@@ -30,6 +30,9 @@ export async function PATCH(
     const { id } = await params;
     const session = await getAdminSession();
     if (!session) return NextResponse.json({ error: 'Non autorisé' }, { status: 401 });
+    if (!isFullAdmin(session)) {
+      return NextResponse.json({ error: 'Acces reserve aux administrateurs' }, { status: 403 });
+    }
 
     const body = await req.json();
     const parsed = updateAgentSchema.safeParse(body);
@@ -76,6 +79,9 @@ export async function DELETE(
     const { id } = await params;
     const session = await getAdminSession();
     if (!session) return NextResponse.json({ error: 'Non autorise' }, { status: 401 });
+    if (!isFullAdmin(session)) {
+      return NextResponse.json({ error: 'Acces reserve aux administrateurs' }, { status: 403 });
+    }
 
     const agent = await prisma.agent.findUnique({ where: { id } });
     if (!agent) return NextResponse.json({ error: 'Agent introuvable' }, { status: 404 });

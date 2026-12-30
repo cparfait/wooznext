@@ -12,6 +12,9 @@ export async function GET(request: NextRequest) {
   try {
     const session = await getAdminSession();
     if (!session) return NextResponse.json({ error: 'Non autorise' }, { status: 401 });
+    if (session.user.role === 'AGENT' && !session.user.serviceId) {
+      return NextResponse.json({ error: 'Aucun service assigne' }, { status: 403 });
+    }
 
     const { searchParams } = new URL(request.url);
     const agentId = searchParams.get('agentId') || undefined;

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { writeFile, unlink } from 'fs/promises';
 import { existsSync, mkdirSync } from 'fs';
 import path from 'path';
-import { getAdminSession } from '@/lib/api-auth';
+import { getAdminSession, isFullAdmin } from '@/lib/api-auth';
 
 const LOGO_DIR = path.join(process.cwd(), 'data');
 const MAX_SIZE = 2 * 1024 * 1024; // 2 MB
@@ -43,6 +43,9 @@ export async function POST(req: NextRequest) {
   const session = await getAdminSession();
   if (!session) {
     return NextResponse.json({ error: 'Non autorise' }, { status: 401 });
+  }
+  if (!isFullAdmin(session)) {
+    return NextResponse.json({ error: 'Acces reserve aux administrateurs' }, { status: 403 });
   }
 
   const formData = await req.formData();
@@ -100,6 +103,9 @@ export async function DELETE() {
   const session = await getAdminSession();
   if (!session) {
     return NextResponse.json({ error: 'Non autorise' }, { status: 401 });
+  }
+  if (!isFullAdmin(session)) {
+    return NextResponse.json({ error: 'Acces reserve aux administrateurs' }, { status: 403 });
   }
 
   for (const ext of ['png', 'jpg', 'jpeg', 'webp']) {

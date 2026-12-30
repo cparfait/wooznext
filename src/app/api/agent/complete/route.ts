@@ -25,17 +25,18 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const ticket = await completeTicket(parsed.data.ticketId);
+    const { serviceId } = session.user;
+    if (!serviceId) {
+      return NextResponse.json({ error: 'Aucun service assigne' }, { status: 400 });
+    }
+
+    const ticket = await completeTicket(parsed.data.ticketId, serviceId);
 
     if (!ticket) {
       return NextResponse.json(
         { error: 'Ticket introuvable ou pas en cours de service' },
         { status: 404 }
       );
-    }
-
-    if (ticket.serviceId !== session.user.serviceId) {
-      return NextResponse.json({ error: 'Non autorise' }, { status: 403 });
     }
 
     emitTicketCompleted(ticket.serviceId, ticket.id);

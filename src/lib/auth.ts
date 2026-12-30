@@ -3,6 +3,7 @@ import CredentialsProvider from 'next-auth/providers/credentials';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
 import { auditLog } from '@/lib/audit';
+import { isLoginBlocked, recordLoginFailure, recordLoginSuccess } from '@/lib/login-throttle';
 
 export const authOptions: AuthOptions = {
   providers: [
@@ -12,9 +13,20 @@ export const authOptions: AuthOptions = {
         email: { label: 'Email', type: 'email' },
         password: { label: 'Mot de passe', type: 'password' },
       },
-      async authorize(credentials) {
+      async authorize(credentials, req) {
         if (!credentials?.email || !credentials?.password) {
           return null;
+        }
+
+        const headers = req?.headers ?? {};
+        const ip =
+          headers['x-forwarded-for']?.toString().split(',')[0]?.trim() ||
+          headers['x-real-ip']?.toString() ||
+          '127.0.0.1';
+
+        if (isLoginBlocked(credentials.email, ip)) {
+          auditLog('LOGIN_FAILURE', { email: credentials.email, reason: 'too_many_attempts' });
+          throw new Error('TOO_MANY_ATTEMPTS');
         }
 
         const agent = await prisma.agent.findUnique({
@@ -23,6 +35,7 @@ export const authOptions: AuthOptions = {
         });
 
         if (!agent || !agent.isActive) {
+          recordLoginFailure(credentials.email, ip);
           auditLog('LOGIN_FAILURE', { email: credentials.email, reason: 'invalid_credentials' });
           return null;
         }
@@ -33,10 +46,12 @@ export const authOptions: AuthOptions = {
         );
 
         if (!isValid) {
+          recordLoginFailure(credentials.email, ip);
           auditLog('LOGIN_FAILURE', { email: credentials.email, reason: 'invalid_credentials' });
           return null;
         }
 
+        recordLoginSuccess(credentials.email, ip);
         auditLog('LOGIN_SUCCESS', { actorId: agent.id, email: agent.email, role: agent.role });
 
         return {

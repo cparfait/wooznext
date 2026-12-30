@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { getAdminSession } from '@/lib/api-auth';
+import { getAdminSession, isFullAdmin } from '@/lib/api-auth';
 
 const createServiceSchema = z.object({
   name: z.string().min(1, 'Nom requis'),
@@ -14,6 +14,7 @@ export async function GET() {
     if (!session) return NextResponse.json({ error: 'Non autorisé' }, { status: 401 });
 
     const services = await prisma.service.findMany({
+      where: isFullAdmin(session) ? {} : { id: session.user.serviceId ?? '' },
       orderBy: { name: 'asc' },
       include: {
         _count: { select: { agents: true, counters: true } },
@@ -49,6 +50,9 @@ export async function POST(req: NextRequest) {
   try {
     const session = await getAdminSession();
     if (!session) return NextResponse.json({ error: 'Non autorisé' }, { status: 401 });
+    if (!isFullAdmin(session)) {
+      return NextResponse.json({ error: 'Acces reserve aux administrateurs' }, { status: 403 });
+    }
 
     const body = await req.json();
     const parsed = createServiceSchema.safeParse(body);

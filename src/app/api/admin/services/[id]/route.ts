@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { getAdminSession } from '@/lib/api-auth';
+import { getAdminSession, isFullAdmin, canManageService } from '@/lib/api-auth';
 import { emitTickerUpdated, emitFeedUpdated } from '@/lib/socket-emitter';
 
 const updateServiceSchema = z.object({
@@ -29,6 +29,9 @@ export async function PATCH(
     const { id } = await params;
     const session = await getAdminSession();
     if (!session) return NextResponse.json({ error: 'Non autorise' }, { status: 401 });
+    if (!canManageService(session, id)) {
+      return NextResponse.json({ error: 'Non autorise' }, { status: 403 });
+    }
 
     const body = await req.json();
     const parsed = updateServiceSchema.safeParse(body);
@@ -66,6 +69,9 @@ export async function DELETE(
     const { id } = await params;
     const session = await getAdminSession();
     if (!session) return NextResponse.json({ error: 'Non autorise' }, { status: 401 });
+    if (!isFullAdmin(session)) {
+      return NextResponse.json({ error: 'Acces reserve aux administrateurs' }, { status: 403 });
+    }
 
     // Check for active tickets (WAITING or SERVING)
     const activeTickets = await prisma.ticket.count({

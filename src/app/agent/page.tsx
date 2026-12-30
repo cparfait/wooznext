@@ -1,9 +1,14 @@
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { redirect } from 'next/navigation';
+import { getAgentSession } from '@/lib/api-auth';
 import AgentDashboard from '@/components/agent/AgentDashboard';
 
 export default async function AgentPage() {
-  const session = await getServerSession(authOptions);
+  const session = await getAgentSession();
 
-  return <AgentDashboard session={session!} />;
+  // Compte desactive ou supprime depuis la connexion
+  if (!session) {
+    redirect('/agent/login');
+  }
+
+  return <AgentDashboard session={session} />;
 }

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
-import { getAdminSession } from '@/lib/api-auth';
+import { getAdminSession, canManageService } from '@/lib/api-auth';
 
 const updateCounterSchema = z.object({
   label: z.string().min(1, 'Label requis'),
@@ -21,6 +21,17 @@ export async function PATCH(
     const parsed = updateCounterSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.errors[0].message }, { status: 400 });
+    }
+
+    const existing = await prisma.counter.findUnique({
+      where: { id },
+      select: { serviceId: true },
+    });
+    if (!existing) {
+      return NextResponse.json({ error: 'Guichet introuvable' }, { status: 404 });
+    }
+    if (!canManageService(session, existing.serviceId)) {
+      return NextResponse.json({ error: 'Non autorise' }, { status: 403 });
     }
 
     const counter = await prisma.counter.update({
@@ -54,11 +65,15 @@ export async function DELETE(
     // Check if counter has a current ticket being served
     const counter = await prisma.counter.findUnique({
       where: { id },
-      select: { currentTicketId: true },
+      select: { currentTicketId: true, serviceId: true },
     });
 
     if (!counter) {
       return NextResponse.json({ error: 'Guichet introuvable' }, { status: 404 });
+    }
+
+    if (!canManageService(session, counter.serviceId)) {
+      return NextResponse.json({ error: 'Non autorise' }, { status: 403 });
     }
 
     if (counter.currentTicketId) {

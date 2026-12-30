@@ -281,10 +281,10 @@ export async function callTicketById(ticketId: string, agentId: string, agentSer
   });
 }
 
-export async function completeTicket(ticketId: string) {
+export async function completeTicket(ticketId: string, serviceId: string) {
   try {
     return await prisma.ticket.update({
-      where: { id: ticketId, status: TicketStatus.SERVING },
+      where: { id: ticketId, serviceId, status: TicketStatus.SERVING },
       data: {
         status: TicketStatus.COMPLETED,
         completedAt: new Date(),
@@ -310,10 +310,10 @@ export async function completeTicket(ticketId: string) {
   }
 }
 
-export async function returnTicketToQueue(ticketId: string, reason?: string) {
+export async function returnTicketToQueue(ticketId: string, serviceId: string, reason?: string) {
   try {
     return await prisma.ticket.update({
-      where: { id: ticketId, status: TicketStatus.SERVING },
+      where: { id: ticketId, serviceId, status: TicketStatus.SERVING },
       data: {
         status: TicketStatus.WAITING,
         calledById: null,
@@ -342,10 +342,10 @@ export async function returnTicketToQueue(ticketId: string, reason?: string) {
   }
 }
 
-export async function markNoShow(ticketId: string) {
+export async function markNoShow(ticketId: string, serviceId: string) {
   try {
     return await prisma.ticket.update({
-      where: { id: ticketId, status: TicketStatus.SERVING },
+      where: { id: ticketId, serviceId, status: TicketStatus.SERVING },
       data: {
         status: TicketStatus.NO_SHOW,
         completedAt: new Date(),
