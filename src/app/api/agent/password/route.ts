@@ -25,7 +25,7 @@ export async function POST(request: Request) {
     const parsed = passwordSchema.safeParse(body);
 
     if (!parsed.success) {
-      const errors = parsed.error.errors.map((e) => e.message);
+      const errors = parsed.error.issues.map((e) => e.message);
       return NextResponse.json(
         { error: errors[0], errors },
         { status: 400 }

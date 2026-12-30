@@ -57,7 +57,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const parsed = createServiceSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json({ error: parsed.error.errors[0].message }, { status: 400 });
+      return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
     }
 
     const service = await prisma.service.create({ data: parsed.data });
