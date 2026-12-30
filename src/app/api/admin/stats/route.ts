@@ -4,6 +4,7 @@ import { getAdminSession } from '@/lib/api-auth';
 import { TicketStatus, Prisma } from '@prisma/client';
 import { logErrorWithId } from '@/lib/error-id';
 import { isValidId } from '@/lib/utils';
+import { CREATED_AT_LOCAL, T_CREATED_AT_LOCAL } from '@/lib/stats-sql';
 
 export async function GET(request: NextRequest) {
   try {
@@ -88,16 +89,16 @@ export async function GET(request: NextRequest) {
       if (serviceId) parts.push(Prisma.sql`"service_id" = ${serviceId}`);
       if (agentId) parts.push(Prisma.sql`"called_by_id" = ${agentId}`);
       if (dayOfWeek !== undefined) {
-        parts.push(Prisma.sql`EXTRACT(DOW FROM "createdAt") = ${dayOfWeek}`);
+        parts.push(Prisma.sql`EXTRACT(DOW FROM ${CREATED_AT_LOCAL}) = ${dayOfWeek}`);
       }
       if (timeFromMinutes !== undefined) {
         parts.push(
-          Prisma.sql`(EXTRACT(HOUR FROM "createdAt") * 60 + EXTRACT(MINUTE FROM "createdAt")) >= ${timeFromMinutes}`
+          Prisma.sql`(EXTRACT(HOUR FROM ${CREATED_AT_LOCAL}) * 60 + EXTRACT(MINUTE FROM ${CREATED_AT_LOCAL})) >= ${timeFromMinutes}`
         );
       }
       if (timeToMinutes !== undefined) {
         parts.push(
-          Prisma.sql`(EXTRACT(HOUR FROM "createdAt") * 60 + EXTRACT(MINUTE FROM "createdAt")) <= ${timeToMinutes}`
+          Prisma.sql`(EXTRACT(HOUR FROM ${CREATED_AT_LOCAL}) * 60 + EXTRACT(MINUTE FROM ${CREATED_AT_LOCAL})) <= ${timeToMinutes}`
         );
       }
       return Prisma.join(parts, ' AND ');
@@ -136,10 +137,7 @@ export async function GET(request: NextRequest) {
       prisma.$queryRaw<Array<{ avg_seconds: number | null }>>(
         Prisma.sql`SELECT COALESCE(AVG(EXTRACT(EPOCH FROM (completed_at - called_at))), 0)::int as avg_seconds
          FROM tickets
-         WHERE status = 'COMPLETED' AND called_at IS NOT NULL
-         AND completed_at >= ${dateFrom} AND completed_at <= ${dateTo}
-         ${serviceId ? Prisma.sql`AND service_id = ${serviceId}` : Prisma.empty}
-         ${agentId ? Prisma.sql`AND called_by_id = ${agentId}` : Prisma.empty}`
+         WHERE status = 'COMPLETED' AND called_at IS NOT NULL AND ${whereCompleted}`
       ),
       prisma.ticket.count({
         where: { status: TicketStatus.WAITING, ...(serviceId ? { serviceId } : {}) },
@@ -159,15 +157,15 @@ export async function GET(request: NextRequest) {
       Prisma.sql`t."createdAt" <= ${dateTo}`,
     ];
     if (agentId) perServiceJoinFilters.push(Prisma.sql`t.called_by_id = ${agentId}`);
-    if (dayOfWeek !== undefined) perServiceJoinFilters.push(Prisma.sql`EXTRACT(DOW FROM t."createdAt") = ${dayOfWeek}`);
+    if (dayOfWeek !== undefined) perServiceJoinFilters.push(Prisma.sql`EXTRACT(DOW FROM ${T_CREATED_AT_LOCAL}) = ${dayOfWeek}`);
     if (timeFromMinutes !== undefined) {
       perServiceJoinFilters.push(
-        Prisma.sql`(EXTRACT(HOUR FROM t."createdAt") * 60 + EXTRACT(MINUTE FROM t."createdAt")) >= ${timeFromMinutes}`
+        Prisma.sql`(EXTRACT(HOUR FROM ${T_CREATED_AT_LOCAL}) * 60 + EXTRACT(MINUTE FROM ${T_CREATED_AT_LOCAL})) >= ${timeFromMinutes}`
       );
     }
     if (timeToMinutes !== undefined) {
       perServiceJoinFilters.push(
-        Prisma.sql`(EXTRACT(HOUR FROM t."createdAt") * 60 + EXTRACT(MINUTE FROM t."createdAt")) <= ${timeToMinutes}`
+        Prisma.sql`(EXTRACT(HOUR FROM ${T_CREATED_AT_LOCAL}) * 60 + EXTRACT(MINUTE FROM ${T_CREATED_AT_LOCAL})) <= ${timeToMinutes}`
       );
     }
     const perServiceJoinWhere = Prisma.join(perServiceJoinFilters, ' AND ');
@@ -192,15 +190,15 @@ export async function GET(request: NextRequest) {
     ];
     if (serviceId) perAgentFilters.push(Prisma.sql`t.service_id = ${serviceId}`);
     if (agentId) perAgentFilters.push(Prisma.sql`t.called_by_id = ${agentId}`);
-    if (dayOfWeek !== undefined) perAgentFilters.push(Prisma.sql`EXTRACT(DOW FROM t."createdAt") = ${dayOfWeek}`);
+    if (dayOfWeek !== undefined) perAgentFilters.push(Prisma.sql`EXTRACT(DOW FROM ${T_CREATED_AT_LOCAL}) = ${dayOfWeek}`);
     if (timeFromMinutes !== undefined) {
       perAgentFilters.push(
-        Prisma.sql`(EXTRACT(HOUR FROM t."createdAt") * 60 + EXTRACT(MINUTE FROM t."createdAt")) >= ${timeFromMinutes}`
+        Prisma.sql`(EXTRACT(HOUR FROM ${T_CREATED_AT_LOCAL}) * 60 + EXTRACT(MINUTE FROM ${T_CREATED_AT_LOCAL})) >= ${timeFromMinutes}`
       );
     }
     if (timeToMinutes !== undefined) {
       perAgentFilters.push(
-        Prisma.sql`(EXTRACT(HOUR FROM t."createdAt") * 60 + EXTRACT(MINUTE FROM t."createdAt")) <= ${timeToMinutes}`
+        Prisma.sql`(EXTRACT(HOUR FROM ${T_CREATED_AT_LOCAL}) * 60 + EXTRACT(MINUTE FROM ${T_CREATED_AT_LOCAL})) <= ${timeToMinutes}`
       );
     }
     const perAgentWhere = Prisma.join(perAgentFilters, ' AND ');
@@ -226,7 +224,7 @@ export async function GET(request: NextRequest) {
 
     if (isToday || isFilteredByDay) {
       const hourData = await prisma.$queryRaw<Array<{ hour: number; total: bigint; completed: bigint; no_show: bigint }>>(
-        Prisma.sql`SELECT EXTRACT(HOUR FROM "createdAt")::int as hour,
+        Prisma.sql`SELECT EXTRACT(HOUR FROM ${CREATED_AT_LOCAL})::int as hour,
           COUNT(*)::int as total,
           COUNT(CASE WHEN status = 'COMPLETED' THEN 1 END)::int as completed,
           COUNT(CASE WHEN status = 'NO_SHOW' THEN 1 END)::int as no_show
@@ -245,7 +243,7 @@ export async function GET(request: NextRequest) {
     if (!isToday || isFilteredByDay) {
       const days = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
       const dowData = await prisma.$queryRaw<Array<{ dow: number; total: bigint; completed: bigint; no_show: bigint }>>(
-        Prisma.sql`SELECT EXTRACT(DOW FROM "createdAt")::int as dow,
+        Prisma.sql`SELECT EXTRACT(DOW FROM ${CREATED_AT_LOCAL})::int as dow,
           COUNT(*)::int as total,
           COUNT(CASE WHEN status = 'COMPLETED' THEN 1 END)::int as completed,
           COUNT(CASE WHEN status = 'NO_SHOW' THEN 1 END)::int as no_show

@@ -50,7 +50,8 @@ const prisma: Row = Object.fromEntries(
   ['agent', 'service', 'counter', 'ticket', 'openingHours'].map((n) => [n, table(n)])
 );
 prisma.$transaction = async (arg: any) => (typeof arg === 'function' ? arg(prisma) : Promise.all(arg));
-prisma.$queryRaw = async () => [];
+const queries: string[] = [];
+prisma.$queryRaw = async (query: Row) => (queries.push(query.sql), []);
 (globalThis as any).prisma = prisma;
 
 const load = (Module as any)._load;
@@ -151,6 +152,22 @@ test('statistics and their PDF export accept real database ids', async () => {
   }
   as('admin');
   assert.equal((await api('admin/stats').GET(send('GET', undefined, "http://localhost/x?serviceId=a'b"))).status, 400);
+});
+
+test('statistics read hours and days in local time, and both honour the day filter', async () => {
+  as('admin');
+  for (const path of ['admin/stats', 'admin/stats/export']) {
+    queries.length = 0;
+    const get = (day: string) =>
+      api(path).GET(send('GET', undefined, `http://localhost/x?from=2026-01-01&to=2026-12-31&dayOfWeek=${day}`));
+    assert.equal((await get('1')).status, 200);
+    // The chart by day of the week always shows every day.
+    const filtered = queries.filter((q) => !q.includes('GROUP BY dow'));
+    assert.equal(filtered.length, 7, path);
+    for (const q of filtered) assert.match(q, /EXTRACT\(DOW FROM \(.*AT TIME ZONE 'Europe\/Paris'\)\) = /, path);
+    for (const q of queries) assert.doesNotMatch(q, /EXTRACT\((HOUR|MINUTE|DOW) FROM (t\.)?"createdAt"\)/, path);
+    assert.equal((await get('7')).status, 400);
+  }
 });
 
 test('a deactivated or demoted account loses access without a new login', async () => {
