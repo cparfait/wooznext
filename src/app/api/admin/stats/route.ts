@@ -3,10 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { getAdminSession } from '@/lib/api-auth';
 import { TicketStatus, Prisma } from '@prisma/client';
 import { logErrorWithId } from '@/lib/error-id';
-
-function isValidUUID(v: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
-}
+import { isValidId } from '@/lib/utils';
 
 export async function GET(request: NextRequest) {
   try {
@@ -29,10 +26,10 @@ export async function GET(request: NextRequest) {
     const timeFromParam = searchParams.get('timeFrom');
     const timeToParam = searchParams.get('timeTo');
 
-    if (serviceId && !isValidUUID(serviceId)) {
+    if (serviceId && !isValidId(serviceId)) {
       return NextResponse.json({ error: 'Parametre invalide' }, { status: 400 });
     }
-    if (agentId && !isValidUUID(agentId)) {
+    if (agentId && !isValidId(agentId)) {
       return NextResponse.json({ error: 'Parametre invalide' }, { status: 400 });
     }
 

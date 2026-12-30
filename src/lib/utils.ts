@@ -25,3 +25,8 @@ export function formatTicketNumber(num: number, prefix?: string): string {
   const padded = String(num).padStart(3, '0');
   return prefix ? `${prefix}-${padded}` : padded;
 }
+
+/** Shape check for database ids (Prisma cuid, not UUID) received as query parameters. */
+export function isValidId(value: string): boolean {
+  return /^[a-z0-9_-]{1,64}$/i.test(value);
+}

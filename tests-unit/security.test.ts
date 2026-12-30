@@ -50,6 +50,7 @@ const prisma: Row = Object.fromEntries(
   ['agent', 'service', 'counter', 'ticket', 'openingHours'].map((n) => [n, table(n)])
 );
 prisma.$transaction = async (arg: any) => (typeof arg === 'function' ? arg(prisma) : Promise.all(arg));
+prisma.$queryRaw = async () => [];
 (globalThis as any).prisma = prisma;
 
 const load = (Module as any)._load;
@@ -134,6 +135,22 @@ test('an agent without a service sees nothing', async () => {
   assert.equal((await api('admin/stats/export').GET(send('GET'))).status, 403);
   const { agents } = await (await api('admin/agents').GET()).json();
   assert.equal(agents.length, 0);
+});
+
+test('statistics and their PDF export accept real database ids', async () => {
+  const id = 'cm5a1b2c3d4e5f6g7h8i9j0k1';
+  tables.service.push({ id, name: 'Accueil' });
+  tables.agent.push(agent('bob', 'AGENT', id));
+  for (const [user, query] of [['bob', ''], ['bob', `?agentId=${id}`], ['admin', `?serviceId=${id}&agentId=${id}`]]) {
+    as(user);
+    const url = `http://localhost/x${query}`;
+    assert.equal((await api('admin/stats').GET(send('GET', undefined, url))).status, 200, user + query);
+    const pdf = await api('admin/stats/export').GET(send('GET', undefined, url));
+    assert.equal(pdf.status, 200, user + query);
+    assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), '%PDF-');
+  }
+  as('admin');
+  assert.equal((await api('admin/stats').GET(send('GET', undefined, "http://localhost/x?serviceId=a'b"))).status, 400);
 });
 
 test('a deactivated or demoted account loses access without a new login', async () => {
