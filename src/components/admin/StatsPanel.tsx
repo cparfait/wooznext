@@ -164,6 +164,7 @@ export default function StatsPanel({ serviceScope }: { serviceScope?: string | n
       params.set('from', from);
       params.set('to', to);
     }
+    if (selectedDay) params.set('dayOfWeek', selectedDay);
     params.set('period', period);
     const qs = params.toString();
     const res = await fetch(`/api/admin/stats/export${qs ? `?${qs}` : ''}`);

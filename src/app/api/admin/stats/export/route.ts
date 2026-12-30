@@ -1,20 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { jsPDF } from 'jspdf';
-import 'jspdf-autotable';
+import { autoTable } from 'jspdf-autotable';
 import { prisma } from '@/lib/prisma';
 import { getAdminSession } from '@/lib/api-auth';
 import { TicketStatus, Prisma } from '@prisma/client';
 import { logErrorWithId } from '@/lib/error-id';
+import { isValidId } from '@/lib/utils';
+import { CREATED_AT_LOCAL, T_CREATED_AT_LOCAL } from '@/lib/stats-sql';
 
 function formatTime(seconds: number): string {
   if (!seconds) return '0min 00s';
   const m = Math.floor(seconds / 60);
   const s = Math.round(seconds % 60);
   return `${m}min ${String(s).padStart(2, '0')}s`;
-}
-
-function isValidUUID(v: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 }
 
 export async function GET(request: NextRequest) {
@@ -34,13 +32,19 @@ export async function GET(request: NextRequest) {
     const fromParam = searchParams.get('from');
     const toParam = searchParams.get('to');
     const period = searchParams.get('period') || 'today';
+    const dayOfWeekParam = searchParams.get('dayOfWeek');
 
-    if (serviceId && !isValidUUID(serviceId)) {
+    if (serviceId && !isValidId(serviceId)) {
       return NextResponse.json({ error: 'Parametre invalide' }, { status: 400 });
     }
-    if (agentId && !isValidUUID(agentId)) {
+    if (agentId && !isValidId(agentId)) {
       return NextResponse.json({ error: 'Parametre invalide' }, { status: 400 });
     }
+
+    if (dayOfWeekParam && !/^[0-6]$/.test(dayOfWeekParam)) {
+      return NextResponse.json({ error: 'Parametre invalide' }, { status: 400 });
+    }
+    const dayOfWeek = dayOfWeekParam ? Number(dayOfWeekParam) : undefined;
 
     let dateFrom: Date;
     let dateTo: Date;
@@ -67,21 +71,23 @@ export async function GET(request: NextRequest) {
 
     const svcFilter = serviceId ? Prisma.sql`AND service_id = ${serviceId}` : Prisma.empty;
     const agtFilter = agentId ? Prisma.sql`AND called_by_id = ${agentId}` : Prisma.empty;
+    const dayFilter = dayOfWeek !== undefined ? Prisma.sql`AND EXTRACT(DOW FROM ${CREATED_AT_LOCAL}) = ${dayOfWeek}` : Prisma.empty;
+    const ticketDayFilter = dayOfWeek !== undefined ? Prisma.sql`AND EXTRACT(DOW FROM ${T_CREATED_AT_LOCAL}) = ${dayOfWeek}` : Prisma.empty;
 
     const [totalResult, completedResult, noShowResult, avgResult, waitingNow, servingNow] = await Promise.all([
       prisma.$queryRaw<Array<{ count: bigint }>>(
-        Prisma.sql`SELECT COUNT(*)::int as count FROM tickets WHERE "createdAt" >= ${dateFrom} AND "createdAt" <= ${dateTo} ${svcFilter} ${agtFilter}`
+        Prisma.sql`SELECT COUNT(*)::int as count FROM tickets WHERE "createdAt" >= ${dateFrom} AND "createdAt" <= ${dateTo} ${svcFilter} ${agtFilter} ${dayFilter}`
       ),
       prisma.$queryRaw<Array<{ count: bigint }>>(
-        Prisma.sql`SELECT COUNT(*)::int as count FROM tickets WHERE status = 'COMPLETED' AND "completed_at" >= ${dateFrom} AND "completed_at" <= ${dateTo} ${svcFilter} ${agtFilter}`
+        Prisma.sql`SELECT COUNT(*)::int as count FROM tickets WHERE status = 'COMPLETED' AND "completed_at" >= ${dateFrom} AND "completed_at" <= ${dateTo} ${svcFilter} ${agtFilter} ${dayFilter}`
       ),
       prisma.$queryRaw<Array<{ count: bigint }>>(
-        Prisma.sql`SELECT COUNT(*)::int as count FROM tickets WHERE status = 'NO_SHOW' AND "completed_at" >= ${dateFrom} AND "completed_at" <= ${dateTo} ${svcFilter} ${agtFilter}`
+        Prisma.sql`SELECT COUNT(*)::int as count FROM tickets WHERE status = 'NO_SHOW' AND "completed_at" >= ${dateFrom} AND "completed_at" <= ${dateTo} ${svcFilter} ${agtFilter} ${dayFilter}`
       ),
       prisma.$queryRaw<Array<{ avg_seconds: number | null }>>(
         Prisma.sql`SELECT COALESCE(AVG(EXTRACT(EPOCH FROM (completed_at - called_at))), 0)::int as avg_seconds
          FROM tickets WHERE status = 'COMPLETED' AND called_at IS NOT NULL
-         AND completed_at >= ${dateFrom} AND completed_at <= ${dateTo} ${svcFilter} ${agtFilter}`
+         AND completed_at >= ${dateFrom} AND completed_at <= ${dateTo} ${svcFilter} ${agtFilter} ${dayFilter}`
       ),
       prisma.ticket.count({ where: { status: TicketStatus.WAITING, ...(serviceId ? { serviceId } : {}) } }),
       prisma.ticket.count({ where: { status: TicketStatus.SERVING, ...(serviceId ? { serviceId } : {}), ...(agentId ? { calledById: agentId } : {}) } }),
@@ -104,6 +110,7 @@ export async function GET(request: NextRequest) {
        LEFT JOIN tickets t ON t.service_id = s.id
          AND t."createdAt" >= ${dateFrom} AND t."createdAt" <= ${dateTo}
          ${perServiceAgentFilter}
+         ${ticketDayFilter}
        WHERE s."isActive" = true ${perServiceServiceFilter}
        GROUP BY s.id, s.name HAVING COUNT(t.id) > 0 ORDER BY s.name`
     );
@@ -122,31 +129,34 @@ export async function GET(request: NextRequest) {
          AND t.status IN ('COMPLETED', 'NO_SHOW')
          ${perAgentServiceFilter}
          ${perAgentAgentFilter}
+         ${ticketDayFilter}
        GROUP BY a.id, a.first_name, a.last_name ORDER BY a.first_name, a.last_name`
     );
 
     const hourData = await prisma.$queryRaw<Array<{ hour: number; total: bigint; completed: bigint; no_show: bigint }>>(
-      Prisma.sql`SELECT EXTRACT(HOUR FROM "createdAt")::int as hour,
+      Prisma.sql`SELECT EXTRACT(HOUR FROM ${CREATED_AT_LOCAL})::int as hour,
         COUNT(*)::int as total,
         COUNT(CASE WHEN status = 'COMPLETED' THEN 1 END)::int as completed,
         COUNT(CASE WHEN status = 'NO_SHOW' THEN 1 END)::int as no_show
        FROM tickets
        WHERE "createdAt" >= ${dateFrom} AND "createdAt" <= ${dateTo}
-       ${svcFilter} ${agtFilter}
+       ${svcFilter} ${agtFilter} ${dayFilter}
        GROUP BY hour ORDER BY hour`
     );
 
-    const PERIOD_LABELS: Record<string, string> = { today: "Aujourd'hui", week: '7 jours', month: '30 jours', custom: 'Personnalise' };
+    const PERIOD_LABELS: Record<string, string> = { today: "Aujourd'hui", week: '7 jours', month: '30 jours', year: '12 mois', custom: 'Personnalise' };
+    const DAY_LABELS = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
+    const dayLabel = dayOfWeek !== undefined ? ` — ${DAY_LABELS[dayOfWeek]}` : '';
 
     const doc = new jsPDF();
     doc.setFontSize(18);
     doc.setTextColor(0, 110, 70);
-    doc.text(`Statistiques — ${PERIOD_LABELS[period] ?? period}`, 14, 22);
+    doc.text(`Statistiques — ${PERIOD_LABELS[period] ?? period}${dayLabel}`, 14, 22);
     doc.setFontSize(10);
     doc.setTextColor(100, 100, 100);
     doc.text(`Exporte le ${new Date().toLocaleDateString('fr-FR')} a ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`, 14, 30);
 
-    (doc as any).autoTable({
+    autoTable(doc, {
       startY: 38,
       head: [['Indicateur', 'Valeur']],
       body: [
@@ -162,13 +172,13 @@ export async function GET(request: NextRequest) {
       styles: { fontSize: 10 },
     });
 
-    let y = (doc as any).lastAutoTable.finalY + 10;
+    let y = doc.lastAutoTable.finalY + 10;
 
     if (perService.length > 0) {
       doc.setFontSize(13);
       doc.setTextColor(0, 110, 70);
       doc.text('Par service', 14, y);
-      (doc as any).autoTable({
+      autoTable(doc, {
         startY: y + 4,
         head: [['Service', 'Total', 'Termines', 'En attente']],
         body: perService.map((s) => [s.name, String(Number(s.total)), String(Number(s.completed)), String(Number(s.waiting))]),
@@ -176,7 +186,7 @@ export async function GET(request: NextRequest) {
         headStyles: { fillColor: [0, 110, 70] },
         styles: { fontSize: 10 },
       });
-      y = (doc as any).lastAutoTable.finalY + 10;
+      y = doc.lastAutoTable.finalY + 10;
     }
 
     if (perAgent.length > 0) {
@@ -184,7 +194,7 @@ export async function GET(request: NextRequest) {
       doc.setFontSize(13);
       doc.setTextColor(0, 110, 70);
       doc.text('Par agent', 14, y);
-      (doc as any).autoTable({
+      autoTable(doc, {
         startY: y + 4,
         head: [['Agent', 'Termines', 'Absents', 'Temps moyen']],
         body: perAgent.map((a) => [`${a.first_name} ${a.last_name}`, String(Number(a.completed)), String(Number(a.no_show)), formatTime(Number(a.avg_seconds ?? 0))]),
@@ -192,7 +202,7 @@ export async function GET(request: NextRequest) {
         headStyles: { fillColor: [0, 110, 70] },
         styles: { fontSize: 10 },
       });
-      y = (doc as any).lastAutoTable.finalY + 10;
+      y = doc.lastAutoTable.finalY + 10;
     }
 
     if (hourData.length > 0) {
@@ -200,7 +210,7 @@ export async function GET(request: NextRequest) {
       doc.setFontSize(13);
       doc.setTextColor(0, 110, 70);
       doc.text('Visites par heure', 14, y);
-      (doc as any).autoTable({
+      autoTable(doc, {
         startY: y + 4,
         head: [['Horaire', 'Total', 'Termines', 'Absents']],
         body: hourData.map((h) => [`${String(h.hour).padStart(2, '0')}h`, String(Number(h.total)), String(Number(h.completed)), String(Number(h.no_show))]),
